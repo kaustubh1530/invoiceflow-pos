@@ -1,0 +1,243 @@
+{
+  "_meta": {
+    "source_image": "outputs/inspection/breakthru_optimized/section_1_test.jpg",
+    "image_dimensions_px": "1200x415",
+    "invoice_number": "129760505",
+    "invoice_date": "11/12/2026",
+    "supplier": "Breakthru Beverage",
+    "row_count": 7,
+    "last_verified": "2026-11-28",
+    "notes": {
+      "general": "Values listed in each row's _verified_fields were confirmed by visual inspection of section_1_test.jpg against the printed invoice. Fields not in _verified_fields must not be asserted in comparisons.",
+      "case_quantity": "null for all rows. Status: not_verified_handwritten_annotations_excluded. Visual confirmation of whether the printed Cases column contains a numeric value has not been performed. Handwritten circled annotations visible in the sample are excluded from extraction per project rules. Extractor must return null until the printed column is visually confirmed.",
+      "upc_or_barcode": "null for all rows. Status: not_verified. UPC and barcode digits require visual confirmation against the original invoice image before they can be asserted.",
+      "item_size": "null for all rows. Status: not_verified. Size values require visual confirmation.",
+      "pricing_unverified_rows": "null for rows other than Baileys and Banfi Riserva. Status: not_verified. Pricing for the remaining five rows has not been visually confirmed."
+    },
+    "null_value_key": {
+      "rule_based_null": "Field must be null because of an explicit extraction rule. The printed column value was not visually confirmed blank. An extractor returning a non-null value is a failure.",
+      "verified_null": "Field was visually confirmed blank on the invoice. An extractor returning a non-null value is a failure. (Not currently used; retained for future reference.)",
+      "not_verified": "Field value exists on the invoice but has not been visually confirmed. Do not assert in comparisons."
+    },
+    "pricing_stored_as": "Decimal-compatible strings to preserve exact precision. Example: '106.56' not 106.56."
+  },
+  "line_items": [
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified",
+        "unit_price": "not_verified",
+        "unit_discount": "not_verified",
+        "net_unit_price": "not_verified",
+        "net_bottle_price": "not_verified",
+        "net_sales": "not_verified"
+      },
+      "product_name": "99 Flavored Schnapps",
+      "item_number": "9350625",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 120,
+      "case_quantity": null,
+      "bottle_quantity": 120,
+      "unit_price": null,
+      "unit_discount": null,
+      "net_unit_price": null,
+      "net_bottle_price": null,
+      "net_sales": null
+    },
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity",
+        "unit_price",
+        "unit_discount",
+        "net_unit_price",
+        "net_bottle_price",
+        "net_sales"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified"
+      },
+      "product_name": "Baileys Chocolate Espresso Martini",
+      "item_number": "9795947",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 12,
+      "case_quantity": null,
+      "bottle_quantity": 24,
+      "unit_price": "106.56",
+      "unit_discount": "20.27",
+      "net_unit_price": "86.29",
+      "net_bottle_price": "7.19",
+      "net_sales": "172.58"
+    },
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified",
+        "unit_price": "not_verified",
+        "unit_discount": "not_verified",
+        "net_unit_price": "not_verified",
+        "net_bottle_price": "not_verified",
+        "net_sales": "not_verified"
+      },
+      "product_name": "Banfi Chianti Classico",
+      "item_number": "9008893",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 12,
+      "case_quantity": null,
+      "bottle_quantity": 12,
+      "unit_price": null,
+      "unit_discount": null,
+      "net_unit_price": null,
+      "net_bottle_price": null,
+      "net_sales": null
+    },
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity",
+        "unit_price",
+        "unit_discount",
+        "net_unit_price",
+        "net_bottle_price",
+        "net_sales"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified"
+      },
+      "product_name": "Banfi Chianti Classico Riserva",
+      "item_number": "1783349",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 12,
+      "case_quantity": null,
+      "bottle_quantity": 12,
+      "unit_price": "192.00",
+      "unit_discount": "24.00",
+      "net_unit_price": "168.00",
+      "net_bottle_price": "14.00",
+      "net_sales": "168.00"
+    },
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified",
+        "unit_price": "not_verified",
+        "unit_discount": "not_verified",
+        "net_unit_price": "not_verified",
+        "net_bottle_price": "not_verified",
+        "net_sales": "not_verified"
+      },
+      "product_name": "Banfi Chianti Superiore",
+      "item_number": "9110002",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 12,
+      "case_quantity": null,
+      "bottle_quantity": 12,
+      "unit_price": null,
+      "unit_discount": null,
+      "net_unit_price": null,
+      "net_bottle_price": null,
+      "net_sales": null
+    },
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified",
+        "unit_price": "not_verified",
+        "unit_discount": "not_verified",
+        "net_unit_price": "not_verified",
+        "net_bottle_price": "not_verified",
+        "net_sales": "not_verified"
+      },
+      "product_name": "Barr Hill Gin 90 Proof",
+      "item_number": "9193269",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 6,
+      "case_quantity": null,
+      "bottle_quantity": 24,
+      "unit_price": null,
+      "unit_discount": null,
+      "net_unit_price": null,
+      "net_bottle_price": null,
+      "net_sales": null
+    },
+    {
+      "_verified_fields": [
+        "product_name",
+        "item_number",
+        "bottle_quantity",
+        "bottles_per_case",
+        "case_quantity"
+      ],
+      "_null_field_status": {
+        "case_quantity": "rule_based_null",
+        "upc_or_barcode": "not_verified",
+        "item_size": "not_verified",
+        "unit_price": "not_verified",
+        "unit_discount": "not_verified",
+        "net_unit_price": "not_verified",
+        "net_bottle_price": "not_verified",
+        "net_sales": "not_verified"
+      },
+      "product_name": "Barr Hill Tom Cat Reserve Gin",
+      "item_number": "9193270",
+      "upc_or_barcode": null,
+      "item_size": null,
+      "bottles_per_case": 6,
+      "case_quantity": null,
+      "bottle_quantity": 12,
+      "unit_price": null,
+      "unit_discount": null,
+      "net_unit_price": null,
+      "net_bottle_price": null,
+      "net_sales": null
+    }
+  ]
+}
