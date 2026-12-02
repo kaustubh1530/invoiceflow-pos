@@ -57,6 +57,7 @@ def extract_breakthru_invoice_from_image(
 
     response = client.beta.chat.completions.parse(
         model="gpt-4o-mini",
+        max_completion_tokens=4000,
         messages=[
             {
                 "role": "system",

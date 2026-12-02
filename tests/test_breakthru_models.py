@@ -553,12 +553,16 @@ class TestVerifiedValues:
 
 class TestDecimalPrecision:
     """
-    After Pydantic parsing, pricing fields must be Decimal instances and
-    preserve exact values. This confirms the model does not silently convert
-    to float.
+    After Pydantic parsing, pricing fields must be strings whose values are
+    Decimal-compatible numeric strings (e.g. "106.56").
+
+    Fields are stored as Optional[str] in the model so that the OpenAI strict
+    structured-output schema contains only clean anyOf[string, null] entries
+    with no unsupported pattern constraints. Decimal conversion for exact
+    arithmetic is performed in the application layer via Decimal(str(value)).
     """
 
-    def test_pricing_fields_are_decimal_not_float(self, parsed_invoice):
+    def test_pricing_fields_are_strings_not_floats(self, parsed_invoice):
         PRICING_FIELDS = [
             "unit_price",
             "unit_discount",
@@ -570,9 +574,9 @@ class TestDecimalPrecision:
             for field in PRICING_FIELDS:
                 value = getattr(item, field)
                 if value is not None:
-                    assert isinstance(value, Decimal), (
+                    assert isinstance(value, str), (
                         f"{item.product_name}.{field}: "
-                        f"expected Decimal, got {type(value).__name__}"
+                        f"expected str, got {type(value).__name__}"
                     )
                     assert not isinstance(value, float), (
                         f"{item.product_name}.{field}: must not be float"
@@ -583,22 +587,22 @@ class TestDecimalPrecision:
             i for i in parsed_invoice.line_items
             if "Baileys" in i.product_name
         )
-        assert baileys.unit_price == Decimal("106.56")
-        assert baileys.unit_discount == Decimal("20.27")
-        assert baileys.net_unit_price == Decimal("86.29")
-        assert baileys.net_bottle_price == Decimal("7.19")
-        assert baileys.net_sales == Decimal("172.58")
+        assert baileys.unit_price == "106.56"
+        assert baileys.unit_discount == "20.27"
+        assert baileys.net_unit_price == "86.29"
+        assert baileys.net_bottle_price == "7.19"
+        assert baileys.net_sales == "172.58"
 
     def test_banfi_riserva_exact_decimal_values(self, parsed_invoice):
         riserva = next(
             i for i in parsed_invoice.line_items
             if "Riserva" in i.product_name
         )
-        assert riserva.unit_price == Decimal("192.00")
-        assert riserva.unit_discount == Decimal("24.00")
-        assert riserva.net_unit_price == Decimal("168.00")
-        assert riserva.net_bottle_price == Decimal("14.00")
-        assert riserva.net_sales == Decimal("168.00")
+        assert riserva.unit_price == "192.00"
+        assert riserva.unit_discount == "24.00"
+        assert riserva.net_unit_price == "168.00"
+        assert riserva.net_bottle_price == "14.00"
+        assert riserva.net_sales == "168.00"
 
     def test_null_pricing_fields_remain_none_after_pydantic_parsing(
         self, parsed_invoice

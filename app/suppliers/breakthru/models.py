@@ -1,5 +1,4 @@
 
-from decimal import Decimal
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -32,7 +31,7 @@ class BreakthruLineItem(BaseModel):
         description="BPC value printed on the invoice.",
     )
 
-    case_quantity: Optional[Decimal] = Field(
+    case_quantity: Optional[str] = Field(
         default=None,
         description="Printed Cases quantity only. Ignore all handwritten marks.",
     )
@@ -42,27 +41,27 @@ class BreakthruLineItem(BaseModel):
         description="Printed Btls quantity. This is the received bottle quantity.",
     )
 
-    unit_price: Optional[Decimal] = Field(
+    unit_price: Optional[str] = Field(
         default=None,
         description="Original printed Unit Price.",
     )
 
-    unit_discount: Optional[Decimal] = Field(
+    unit_discount: Optional[str] = Field(
         default=None,
         description="Printed Unit Disc.",
     )
 
-    net_unit_price: Optional[Decimal] = Field(
+    net_unit_price: Optional[str] = Field(
         default=None,
         description="Printed Unit Price Net.",
     )
 
-    net_bottle_price: Optional[Decimal] = Field(
+    net_bottle_price: Optional[str] = Field(
         default=None,
         description="Printed Net Btl price.",
     )
 
-    net_sales: Optional[Decimal] = Field(
+    net_sales: Optional[str] = Field(
         default=None,
         description="Printed Net Sales amount.",
     )
@@ -71,7 +70,10 @@ class BreakthruLineItem(BaseModel):
 class BreakthruInvoice(BaseModel):
     """Structured invoice data for Breakthru Beverage."""
 
-    vendor_name: str = "Breakthru Beverage"
+    vendor_name: str = Field(
+        default="Breakthru Beverage",
+        json_schema_extra={"default": None},
+    )
 
     invoice_number: Optional[str] = None
 
@@ -81,4 +83,4 @@ class BreakthruInvoice(BaseModel):
         default_factory=list
     )
 
-    invoice_total: Optional[Decimal] = None
+    invoice_total: Optional[str] = None
