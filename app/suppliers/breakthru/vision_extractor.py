@@ -120,7 +120,7 @@ STRICT RULES:
                         "type": "image_url",
                         "image_url": {
                             "url": image_data_url,
-                            "detail": "low",
+                            "detail": "high",
                         },
                     },
                 ],
