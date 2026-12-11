@@ -25,3 +25,7 @@ invoices/*
 
 # Temporary extraction output
 output.txt
+
+# Local product catalog database and source data files
+data/*
+!data/.gitkeep
