@@ -34,6 +34,13 @@ Coverage
 - UNSUPPORTED_SUPPLIER: raw_invoice and universal_invoice are None
 - EMPTY_INVOICE: raw_invoice and universal_invoice are populated
 - Supplier detection integration: vendor_name from AI is re-detected correctly
+- Clean invoice: validation_result populated with no issues
+- Warning-only invoice → PROCESSED, warnings preserved, matching runs
+- ERROR invoice → VALIDATION_FAILED, matching skipped
+- VALIDATION_FAILED: raw_invoice and universal_invoice both preserved
+- VALIDATION_FAILED: session.commit() never called
+- UNSUPPORTED_SUPPLIER / EXTRACTION_FAILED: validation_result is None
+- EMPTY_INVOICE: validation_result is set and is_valid is True
 """
 
 from unittest.mock import MagicMock, call, patch
@@ -47,6 +54,7 @@ from app.extraction_pipeline import (
     extract_and_match,
 )
 from app.models.invoice import UniversalInvoice
+from app.models.validation import ValidationResult, ValidationSeverity
 from app.pos.catalog.database import create_catalog_engine
 from app.pos.matching import MatchedInvoice
 from app.pos.matching.matched_invoice import SupplierResolution
@@ -84,6 +92,38 @@ def _make_bt_invoice(n_items: int = 1) -> BreakthruInvoice:
 def _make_bt_invoice_empty() -> BreakthruInvoice:
     """Synthetic BreakthruInvoice with no line items."""
     return _make_bt_invoice(n_items=0)
+
+
+def _make_bt_invoice_invalid() -> BreakthruInvoice:
+    """
+    Synthetic invoice with one line item whose product_name is empty.
+
+    An empty product_name is an ERROR in the Breakthru validator, so
+    validate_breakthru_invoice() will return is_valid=False.
+    """
+    return BreakthruInvoice(
+        vendor_name="Breakthru Beverage",
+        invoice_number="INV-INVALID-001",
+        invoice_date="12/01/2026",
+        line_items=[BreakthruLineItem(product_name="")],
+        invoice_total="100.00",
+    )
+
+
+def _make_bt_invoice_with_warning() -> BreakthruInvoice:
+    """
+    Synthetic invoice with one item whose bottle_quantity is negative.
+
+    A negative bottle_quantity is a WARNING (not ERROR) in the Breakthru
+    validator, so validate_breakthru_invoice() returns is_valid=True.
+    """
+    return BreakthruInvoice(
+        vendor_name="Breakthru Beverage",
+        invoice_number="INV-WARN-001",
+        invoice_date="12/01/2026",
+        line_items=[BreakthruLineItem(product_name="PRODUCT 0", bottle_quantity=-1)],
+        invoice_total="100.00",
+    )
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -482,3 +522,243 @@ def test_original_universal_invoice_not_mutated(session):
     for item in result.universal_invoice.line_items:
         assert item.matched_pos_sku is None
         assert item.matched_pos_product_id is None
+
+
+# ── Validation — clean invoice ────────────────────────────────────────────────
+
+
+def test_clean_invoice_validation_result_is_set(session):
+    """A clean invoice must carry a ValidationResult (not None)."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert isinstance(result.validation_result, ValidationResult)
+
+
+def test_clean_invoice_no_validation_issues(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result.issues == []
+
+
+def test_clean_invoice_validation_result_is_valid(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result.is_valid is True
+
+
+# ── Validation — WARNING-only invoice ────────────────────────────────────────
+
+
+def test_warning_invoice_returns_processed(session):
+    """Warnings alone must not block matching; status must be PROCESSED."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_with_warning()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.status == ExtractionStatus.PROCESSED
+
+
+def test_warning_invoice_matching_runs(session):
+    """match_invoice must be called even when there are validation warnings."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_with_warning()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.matched_invoice is not None
+
+
+def test_warning_invoice_validation_result_preserved(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_with_warning()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert isinstance(result.validation_result, ValidationResult)
+
+
+def test_warning_invoice_is_valid_despite_warnings(session):
+    """is_valid must be True when there are only WARNINGs."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_with_warning()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result.is_valid is True
+
+
+def test_warning_invoice_warnings_present_in_result(session):
+    """The WARNING issues must be preserved on the result even though matching ran."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_with_warning()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert len(result.validation_result.issues) >= 1
+    assert all(
+        i.severity == ValidationSeverity.WARNING
+        for i in result.validation_result.issues
+    )
+
+
+# ── Validation — ERROR invoice → VALIDATION_FAILED ───────────────────────────
+
+
+def test_error_invoice_returns_validation_failed(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.status == ExtractionStatus.VALIDATION_FAILED
+
+
+def test_error_invoice_matching_not_called(session):
+    """match_invoice must not be called when validation has ERROR issues."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            with patch("app.extraction_pipeline.match_invoice") as mock_match:
+                extract_and_match(_FAKE_PATH, session)
+    mock_match.assert_not_called()
+
+
+def test_error_invoice_raw_invoice_preserved(session):
+    """raw_invoice must be populated even when validation fails."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert isinstance(result.raw_invoice, BreakthruInvoice)
+
+
+def test_error_invoice_universal_invoice_preserved(session):
+    """universal_invoice must be populated even when validation fails."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert isinstance(result.universal_invoice, UniversalInvoice)
+
+
+def test_error_invoice_matched_invoice_is_none(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.matched_invoice is None
+
+
+def test_error_invoice_error_field_is_none(session):
+    """The error field is for exceptions only; validation failures must not set it."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.error is None
+
+
+def test_error_invoice_validation_result_is_invalid(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result.is_valid is False
+
+
+def test_error_invoice_validation_issues_present(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert len(result.validation_result.issues) >= 1
+
+
+def test_error_invoice_supplier_id_preserved(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.supplier_id == "breakthru"
+
+
+def test_error_invoice_raw_text_preserved(session):
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_invalid()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.raw_text == _BREAKTHRU_OCR
+
+
+def test_validation_failed_session_not_committed(engine):
+    """session.commit() must not be called even on the VALIDATION_FAILED path."""
+    with Session(engine) as s:
+        commit_calls = []
+        original_commit = s.commit
+
+        def _tracking_commit():
+            commit_calls.append(True)
+            return original_commit()
+
+        s.commit = _tracking_commit
+
+        with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+            with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                       return_value=_make_bt_invoice_invalid()):
+                extract_and_match(_FAKE_PATH, s)
+
+        assert commit_calls == [], "session.commit() must not be called on VALIDATION_FAILED"
+
+
+def test_error_invoice_raw_invoice_not_mutated(session):
+    """The BreakthruInvoice must not be altered even when validation fails."""
+    bt = _make_bt_invoice_invalid()
+    original_name = bt.vendor_name
+    original_number = bt.invoice_number
+    original_item_count = len(bt.line_items)
+
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice", return_value=bt):
+            extract_and_match(_FAKE_PATH, session)
+
+    assert bt.vendor_name == original_name
+    assert bt.invoice_number == original_number
+    assert len(bt.line_items) == original_item_count
+
+
+# ── Validation — existing status behavior with validation_result ──────────────
+
+
+def test_unsupported_supplier_validation_result_is_none(session):
+    """Validation never runs for unsupported suppliers."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_UNKNOWN_OCR):
+        result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result is None
+
+
+def test_extraction_failed_validation_result_is_none(session):
+    """Validation never runs when extraction raises an exception."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   side_effect=ValueError("API error")):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result is None
+
+
+def test_empty_invoice_validation_result_is_set(session):
+    """An empty invoice still runs validation; validation_result must not be None."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_empty()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert isinstance(result.validation_result, ValidationResult)
+
+
+def test_empty_invoice_validation_result_is_valid(session):
+    """An empty invoice that passes validation must have is_valid=True."""
+    with patch("app.extraction_pipeline.extract_invoice_text", return_value=_BREAKTHRU_OCR):
+        with patch("app.extraction_pipeline.extract_breakthru_invoice",
+                   return_value=_make_bt_invoice_empty()):
+            result = extract_and_match(_FAKE_PATH, session)
+    assert result.validation_result.is_valid is True

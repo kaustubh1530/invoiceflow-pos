@@ -2,19 +2,21 @@
 Stage F: Extraction-to-matching pipeline.
 
 Provides a single entry point, extract_and_match(), that connects the
-existing invoice parser, supplier detection, Breakthru extractor, converter,
-and product matching engine into one coherent flow.
+existing invoice parser, supplier detection, Breakthru extractor, validator,
+converter, and product matching engine into one coherent flow.
 
 Flow
 ────
-  1. extract_invoice_text(file_path)        — parse PDF / image to raw text
-  2. detect_supplier(raw_text)              — identify the distributor
-  3. supplier check                         — unsupported suppliers exit early
-  4. extract_breakthru_invoice(raw_text)    — AI-structured extraction
-  5. breakthru_to_universal(raw_invoice)    — convert to supplier-agnostic model
-  6. empty-invoice check                    — invoices with no line items exit early
-  7. match_invoice(universal_invoice, session) — product matching
-  8. return ExtractionResult(PROCESSED)
+  1. extract_invoice_text(file_path)             — parse PDF / image to raw text
+  2. detect_supplier(raw_text)                   — identify the distributor
+  3. supplier check                              — unsupported suppliers exit early
+  4. extract_breakthru_invoice(raw_text)         — AI-structured extraction
+  5. validate_breakthru_invoice(raw_invoice)     — structural validation
+  6. breakthru_to_universal(raw_invoice)         — convert to supplier-agnostic model
+  7. validation gate                             — ERROR invoices exit early
+  8. empty-invoice check                         — invoices with no line items exit early
+  9. match_invoice(universal_invoice, session)   — product matching
+ 10. return ExtractionResult(PROCESSED)
 
 Supplier support
 ────────────────
@@ -53,12 +55,14 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models.invoice import UniversalInvoice
+from app.models.validation import ValidationResult
 from app.parser import extract_invoice_text
 from app.pos.matching import MatchedInvoice, match_invoice
 from app.supplier_detection import detect_supplier
 from app.suppliers.breakthru.converter import breakthru_to_universal
 from app.suppliers.breakthru.extractor import extract_breakthru_invoice
 from app.suppliers.breakthru.models import BreakthruInvoice
+from app.suppliers.breakthru.validator import validate_breakthru_invoice
 
 # Supplier IDs for which an extractor is available.
 # All other detect_supplier() results (including None) → UNSUPPORTED_SUPPLIER.
@@ -85,12 +89,19 @@ class ExtractionStatus(str, Enum):
     EMPTY_INVOICE
         Extraction succeeded but the invoice contained no product line items.
         raw_invoice and universal_invoice are populated; matched_invoice is None.
+
+    VALIDATION_FAILED
+        Extraction succeeded but structural validation found ERROR-level issues.
+        raw_invoice and universal_invoice are both populated for debugging.
+        matched_invoice is None — matching was skipped.  Inspect
+        validation_result for the specific ERROR issues.
     """
 
     PROCESSED            = "processed"
     UNSUPPORTED_SUPPLIER = "unsupported_supplier"
     EXTRACTION_FAILED    = "extraction_failed"
     EMPTY_INVOICE        = "empty_invoice"
+    VALIDATION_FAILED    = "validation_failed"
 
 
 @dataclass
@@ -116,6 +127,11 @@ class ExtractionResult:
                         is not PROCESSED.
     error               Human-readable failure reason for EXTRACTION_FAILED.
                         None for all other statuses.
+    validation_result   ValidationResult from the Breakthru validator.  None
+                        when validation did not run (UNSUPPORTED_SUPPLIER,
+                        EXTRACTION_FAILED before the validation step).  Present
+                        for VALIDATION_FAILED, EMPTY_INVOICE, and PROCESSED.
+                        is_valid is False only when status is VALIDATION_FAILED.
     """
 
     status: ExtractionStatus
@@ -126,6 +142,7 @@ class ExtractionResult:
     universal_invoice: Optional[UniversalInvoice]
     matched_invoice: Optional[MatchedInvoice]
     error: Optional[str]
+    validation_result: Optional[ValidationResult] = None
 
 
 def extract_and_match(file_path: str, session: Session) -> ExtractionResult:
@@ -199,11 +216,36 @@ def extract_and_match(file_path: str, session: Session) -> ExtractionResult:
             error=f"Invoice extraction failed: {exc}",
         )
 
-    # ── Step 5: Convert to universal model ────────────────────────────────────
-    # breakthru_to_universal() is a pure function; it does not raise.
+    # ── Step 5: Validate extracted invoice ───────────────────────────────────
+    # validate_breakthru_invoice() is a pure in-memory function; it does not
+    # raise under normal operation.  Unexpected programming exceptions are
+    # intentionally not caught here — they surface to the caller just as they
+    # would from the pure converter below.
+    validation_result = validate_breakthru_invoice(raw_invoice)
+
+    # ── Step 6: Convert to universal model ────────────────────────────────────
+    # Always convert — pure function, never raises — so both artefacts are
+    # present in the result even when validation fails.
     universal_invoice = breakthru_to_universal(raw_invoice)
 
-    # ── Step 6: Empty-invoice guard ───────────────────────────────────────────
+    # ── Step 7: Validation gate ───────────────────────────────────────────────
+    # ERROR-level issues mean the extracted data is structurally unreliable.
+    # Return immediately without running product matching.
+    if not validation_result.is_valid:
+        return ExtractionResult(
+            status=ExtractionStatus.VALIDATION_FAILED,
+            file_path=file_path,
+            supplier_id=supplier_id,
+            raw_text=raw_text,
+            raw_invoice=raw_invoice,
+            universal_invoice=universal_invoice,
+            matched_invoice=None,
+            error=None,
+            validation_result=validation_result,
+        )
+
+    # ── Step 8: Empty-invoice guard ───────────────────────────────────────────
+    # Only reached when validation passed (no ERRORs).
     if not universal_invoice.line_items:
         return ExtractionResult(
             status=ExtractionStatus.EMPTY_INVOICE,
@@ -214,13 +256,15 @@ def extract_and_match(file_path: str, session: Session) -> ExtractionResult:
             universal_invoice=universal_invoice,
             matched_invoice=None,
             error=None,
+            validation_result=validation_result,
         )
 
-    # ── Step 7: Product matching ──────────────────────────────────────────────
+    # ── Step 9: Product matching ──────────────────────────────────────────────
     # match_invoice() is read-only.  Session lifecycle remains with the caller.
+    # Only reached when validation passed and the invoice has line items.
     matched_invoice = match_invoice(universal_invoice, session)
 
-    # ── Step 8: Return PROCESSED ──────────────────────────────────────────────
+    # ── Step 10: Return PROCESSED ─────────────────────────────────────────────
     return ExtractionResult(
         status=ExtractionStatus.PROCESSED,
         file_path=file_path,
@@ -230,4 +274,5 @@ def extract_and_match(file_path: str, session: Session) -> ExtractionResult:
         universal_invoice=universal_invoice,
         matched_invoice=matched_invoice,
         error=None,
+        validation_result=validation_result,
     )
